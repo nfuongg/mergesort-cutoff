@@ -1,5 +1,5 @@
 ﻿Mergesort CUTOFF experiment - system info
-Collected: 2026-11-21 12:57:29 +07:00
+Collected: 2026-11-19 19:47:23 +07:00
 
 === OS ===
 
@@ -8,7 +8,7 @@ Caption        : Microsoft Windows 11 Home Single Language
 Version        : 10.0.26200
 BuildNumber    : 26200
 OSArchitecture : 64-bit
-LastBootUpTime : 11/18/2026 10:26:35 PM
+LastBootUpTime : 11/19/2026 3:23:36 PM
 
 
 
@@ -42,8 +42,7 @@ javac 25.0.2
 === Measurement state (auto-checked) ===
 [x] Power plan = High performance
 [x] Laptop plugged in (AC power)
-[ ] No heavy apps running
-    (detected: chrome, Code, ms-teams, Zoom)
+[x] No heavy apps running
 [-] Windows Defender real-time scan (user decides)
 [-] Turbo state / Max processor power (user decides)
 [-] CPU temperature (no reliable sensor API)

@@ -1,261 +1,342 @@
 # Thí nghiệm CUTOFF cho Mergesort
 
-Tác giả: Phuong · Ngày: 2026-11-21
-
 ---
 
 ## 1. Mục tiêu
 
-Slide 2.2 "Mergesort: practical improvements" đề xuất cải tiến chuyển sang Insertion sort cho mảng con nhỏ: khi đoạn còn lại có kích thước không quá CUTOFF thì gọi `Insertion.sort(a, lo, hi)` thay vì tiếp tục đệ quy. Giáo trình nhắc hai giá trị: 7 (Java 6 `Arrays.sort`, slide tr.22) và 10 (slide bản mới, tr.18).
+Slide 2.2 "Mergesort: practical improvements" đề xuất chuyển sang Insertion sort cho mảng con nhỏ: khi đoạn còn lại có không quá CUTOFF phần tử thì gọi `Insertion.sort(a, lo, hi)` thay vì đệ quy tiếp. Giáo trình nhắc hai giá trị: 7 (Java 6 system sort) và 10. Ngoài ra slide minh họa dùng cutoff = 12.
 
-Câu hỏi: giá trị CUTOFF nào phù hợp với cấu hình máy thực tế, và cải tiến này mang lại bao nhiêu phần trăm tiết kiệm?
+Câu hỏi:
+1. Trên máy của em và với cài đặt mergesort em dựng từ slide, CUTOFF nào là tốt nhất?
+2. Cải tiến này tiết kiệm được bao nhiêu thời gian so với mergesort thuần (CUTOFF = 1)?
+3. Giữa 7 và 10, giá trị nào tốt hơn?
 
 ## 2. Phương pháp
 
-Áp dụng khung của slide 1.4: observe → hypothesize → predict → verify → validate.
+Áp dụng khung: observe → hypothesize → predict → verify → validate.
 
-- Observe: đo thời gian `Merge.sort(a)` và đếm số phép so sánh với nhiều giá trị CUTOFF, nhiều N, nhiều phân bố.
-- Hypothesize: T(N) ~ a · N log N, hệ số a phụ thuộc CUTOFF. Kỳ vọng có vùng CUTOFF tối thiểu a vì (i) CUTOFF = 1 gánh toàn bộ overhead đệ quy; (ii) CUTOFF rất lớn thì insertion sort O(k²) chiếm ưu thế.
-- Predict/Verify: so sánh tỉ số T(2N)/T(N) với dự đoán của N log N, ước lượng số mũ b trong fit T = a·N^b.
-- Validate: lặp lại trên 5 phân bố × 2 kiểu phần tử.
+- **Observe:** đo thời gian `Merge.sort(a)` và đếm số phép so sánh với nhiều CUTOFF, nhiều N, nhiều phân bố.
+- **Hypothesize:** T(N) ~ a · N lg N, với hệ số a phụ thuộc CUTOFF. Dự đoán đường T theo CUTOFF có dạng chữ U:
+  - CUTOFF = 1 chịu toàn bộ overhead đệ quy và merge ở các tầng thấp;
+  - CUTOFF rất lớn thì insertion sort, tốn ~k²/4 phép so sánh cho mảng cỡ k, chiếm ưu thế.
+- **Predict/Verify:** so sánh tỉ số T(2N)/T(N) với dự đoán của N lg N, ước lượng số mũ b trong T = a·N^b.
+- **Validate:** lặp lại trên 5 phân bố × 2 kiểu phần tử, và so sánh với một lần đo độc lập trước đó (mục 4.6).
 
 ### 2.1. Cài đặt
 
-Toàn bộ code Java 25 thuần, không dùng `algs4.jar`.
+Các file thuật toán được viết lại từ slide, ngoài tham số CUTOFF không có tối ưu nào khác (không có "stop if already sorted", không có kỹ thuật bỏ copy sang `aux`):
 
-Các file thuật toán cốt lõi được viết lại từ slide, không có tối ưu khác ngoài tham số CUTOFF:
-
-- `Insertion.java` / `InsertionInt.java` — slide 2.1 tr.26, mở rộng sang dải `[lo, hi]`.
-- `Merge.java` / `MergeInt.java` — hàm `merge` theo slide 2.2 tr.7; hàm `sort` theo tr.18, kiểm tra cutoff bằng
+- `Insertion.java` / `InsertionInt.java`: theo slide, mở rộng cho dải `[lo, hi]`.
+- `Merge.java` / `MergeInt.java`: `merge` theo slide, `sort` theo tr.18:
   ```java
   if (hi <= lo + CUTOFF - 1) { Insertion.sort(a, lo, hi); return; }
   ```
-  Điều kiện này tương đương `(hi - lo + 1) <= CUTOFF`, nghĩa là mảng con có **nhiều nhất** CUTOFF phần tử sẽ được đưa cho insertion sort. CUTOFF = 1 chuyển về mergesort thuần (mỗi mảng 1 phần tử vẫn gọi insertion nhưng vòng lặp không làm gì). Cách viết `hi <= lo + CUTOFF - 1` chỉ là tối ưu vi mô: tránh phép cộng `hi - lo + 1`.
+  Điều kiện này tương đương `hi - lo + 1 <= CUTOFF`, tức mảng con có tối đa CUTOFF phần tử sẽ được giao cho insertion sort. Với CUTOFF = 1 ta có mergesort thuần: mảng 1 phần tử vẫn gọi insertion, nhưng vòng lặp không làm gì.
+- Mảng `aux` được cấp phát **một lần** trong `sort(Comparable[] a)`, nên chi phí cấp phát không phụ thuộc CUTOFF.
 
-Bộ đếm `compares` được thêm vào Merge/Insertion để đo cost model (slide 1.4). Khi `count = false` (lúc đo thời gian), chỉ còn một nhánh `if (false) …` mà JIT xử lý gần như miễn phí; benchmark riêng cho thấy overhead so với bản không có flag < 2%. Counting pass chạy riêng với `count = true`, 1 rep/cell (kết quả deterministic nên không cần lặp).
+Bộ đếm `compares` được thêm vào Merge/Insertion để đo cost model. Vì `count` là biến `public static` không `final`, mỗi lời gọi `less()` vẫn phải đọc `count` và rẽ nhánh. Nhánh này luôn sai nên branch predictor đoán đúng, chi phí còn lại là một lệnh load và một lệnh so sánh. Em **chưa đo riêng** overhead này so với bản không có bộ đếm (xem Hạn chế). Overhead này như nhau với mọi CUTOFF ở cùng số lần gọi `less()`, nên ảnh hưởng chủ yếu tới thời gian tuyệt đối, ít ảnh hưởng tới việc so sánh giữa các CUTOFF.
 
-Khung đo (`Harness.java`), sinh dữ liệu (`DataGen.java`), kiểm tra (`Verify.java`) do AI hỗ trợ — xem `docs/ai-usage.md`. Harness kiểm tra tính đúng đắn hai lớp sau mỗi lần sort: (1) mảng đã sắp `Verify.checkSorted(a)`; (2) multiset được bảo toàn qua `Verify.multisetFingerprint(a)` so với fingerprint lúc chưa sort. `analyze.py` còn kiểm tra tính nhất quán của `Arrays.hashCode(a)` qua mọi CUTOFF ở cùng (N, dist, rep) — nếu một CUTOFF nào đó sort sai thì hash sẽ khác.
+Khung đo (`Harness.java`), sinh dữ liệu (`DataGen.java`), kiểm tra (`Verify.java`) và script phân tích có AI hỗ trợ.
+
+Kiểm tra tính đúng đắn:
+1. Trong Harness, sau mỗi lần sort: `Verify.checkSorted(a)` và so sánh tổng phần tử trước và sau khi sort (`sumCheck`). Kiểm tra tổng là kiểm tra yếu: nó không phát hiện được trường hợp một phần tử bị mất và một phần tử khác bị nhân đôi mà tổng không đổi.
+2. Trong `analyze.py`: `Arrays.hashCode` của mảng đã sắp phải giống nhau qua mọi CUTOFF ở cùng (type, N, dist, rep). Vì mọi CUTOFF sắp cùng một input, kết quả đúng phải là cùng một mảng. Kiểm tra này đã pass trên toàn bộ `full_*.csv`.
 
 ### 2.2. Thiết kế thí nghiệm
 
 | Biến | Giá trị |
 |---|---|
-| CUTOFF | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 32, 48, 64 (22 giá trị) |
+| CUTOFF | 1–16, 18, 20, 24, 32, 48, 64 (22 giá trị) |
 | N | 50k, 100k, 200k, 400k, 500k, 800k, 1M, 2M (8 giá trị) |
-| Cặp N gấp đôi | 50k↔100k, 100k↔200k, 200k↔400k, 400k↔800k, 500k↔1M, 1M↔2M (6 cặp) |
-| Phân bố | random, sorted, reverse, nearly-sorted (99% sắp, 1% swap), duplicates (√N giá trị phân biệt) |
-| Kiểu | `Comparable[]` (Integer boxed), `int[]` primitive |
-| Timing reps | 30 lần/cấu hình |
-| Counting reps | 1 lần/cấu hình (deterministic), 3 N: 100k, 500k, 1M |
-| Warmup | 5 vòng JIT |
+| Cặp N gấp đôi | 50k↔100k, 100k↔200k, 200k↔400k, 400k↔800k, 500k↔1M, 1M↔2M |
+| Phân bố | random, sorted, reverse, nearly-sorted (N/100 lần đổi chỗ ngẫu nhiên), duplicates (√N giá trị phân biệt) |
+| Kiểu | `Comparable[]` (Integer boxed), `int[]` |
+| Timing | 30 lần/cấu hình |
+| Counting | 1 lần/cấu hình (đếm là tất định), N = 100k, 500k, 1M |
+| Warmup | 5 vòng JIT trước khi đo |
 
-Tổng: 2 × 26,400 = 52,800 dòng timing + 660 dòng counting. Checksum nhất quán qua mọi CUTOFF (xác minh trong `analyze.py`), 0 lỗi multiset trong Harness.
+Tổng cộng 2 × 26.400 = 52.800 dòng timing và 660 dòng counting.
 
 ### 2.3. Quy ước đo để giảm nhiễu
 
-- Ghim JVM vào 4 P-core (`start /b /affinity FF /wait java ...`). Raptor Lake-H có 4 P-core + 4 E-core; E-core chậm hơn nhiều và dễ làm nhiễu phép đo.
-- Cố định heap `-Xms2g -Xmx2g` để GC không co giãn giữa phép đo.
-- Warmup JIT trước khi đo (xem `Harness.warmupJIT`).
-- Xáo trộn thứ tự chạy các cấu hình (seed cố định) để tránh sai lệch do nhiệt/turbo CPU.
-- Mỗi cấu hình dùng cùng seed dữ liệu — các CUTOFF so sánh trên cùng một mảng input.
-- Clone mảng ngoài vùng đo thời gian.
-- Power plan `High performance`, cắm sạc, đóng app nền — các mục này được `sysinfo.ps1` tự kiểm tra và ghi vào `results/sysinfo.txt`.
+- Trước khi đo: cắm sạc, bật power plan High performance, tắt các ứng dụng đang chạy, rồi chạy `sysinfo.ps1` để ghi lại trạng thái máy ngay trước lần đo. Các script được chạy trực tiếp từ cmd, và em không dùng máy trong suốt khoảng 90 phút đo.
+- Ghim JVM vào các luồng logic 0–7 (`start /affinity FF`). Trên i5-13420H đây là 4 P-core (mỗi core 2 luồng), tránh để JVM chạy trên E-core chậm hơn.
+- Cố định heap `-Xms2g -Xmx2g`.
+- Warmup JIT trước khi đo.
+- Xáo trộn thứ tự chạy các cấu hình (seed cố định) để nhiệt độ/turbo của CPU không thiên vị cho một CUTOFF nào.
+- Ở mỗi rep, mọi CUTOFF sắp xếp cùng một mảng input (cùng seed), nên các CUTOFF được so sánh trên cùng dữ liệu.
+- Sinh dữ liệu và clone mảng nằm ngoài vùng đo thời gian.
+- Báo cáo trung vị của 30 lần đo kèm khoảng tin cậy 95% (bootstrap) của trung vị. Dùng trung vị vì một số cấu hình có outlier lớn. Ví dụ Comparable 50k nearly C=24 có mean 12,3 ms trong khi median chỉ 3,1 ms, nhiều khả năng do GC hoặc JIT chen vào một vài lần đo.
 
 ## 3. Cấu hình máy
 
 | | |
 |---|---|
 | Laptop | ASUS Vivobook 16X K3605VC |
-| CPU | Intel Core i5-13420H (4 P-core + 4 E-core, 12 luồng, base 2.1 GHz) |
+| CPU | Intel Core i5-13420H (4 P-core + 4 E-core, 12 luồng, base 2,1 GHz) |
 | Cache | L2 7 MB (tổng), L3 12 MB |
 | RAM | 16 GB |
 | OS | Windows 11 Home build 26200 |
 | Java | Oracle JDK 25.0.2 LTS, HotSpot 64-Bit Server VM |
 
-Trạng thái lúc đo (auto-checked trong sysinfo): Power plan = High performance, plugged in = true, no heavy apps.
+Trạng thái máy lúc đo :`results/sysinfo.txt`
 
 ## 4. Kết quả
 
-Mọi bảng và đồ thị trong báo cáo đều có thể tái lập bằng `python scripts/analyze.py` trên dữ liệu thô trong `results/raw/`.
+Mọi bảng và đồ thị đều tái lập được bằng `python scripts/analyze.py` từ dữ liệu thô trong `results/raw/`.
 
-### 4.1. Random data
+![Tốc độ tương đối T/T(CUTOFF=1) theo CUTOFF](../results/plots/headline.png)
 
-Bảng trung vị (ms) với các CUTOFF chọn lọc, random data:
+*Hình 1. Thời gian chuẩn hóa theo mergesort thuần (CUTOFF = 1), trục CUTOFF dạng log. Đường đứt nét đánh dấu CUTOFF = 7 và 10.*
 
-| Type | N | C=1 | C=7 | C=10 | Best CUTOFF | Best (ms) | Gain(C=7) | Gain(C=10) | Gain(best) |
+### 4.1. Dữ liệu ngẫu nhiên
+
+Thời gian trung vị (ms):
+
+| Type | N | C=1 | C=7 | C=10 | Best C | Best (ms) | Gain C=7 | Gain C=10 | Gain best |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Comparable | 100k | 16.80 | 15.44 | 15.35 | 18 | 15.05 | 8.1% | 8.6% | 10.4% |
-| Comparable | 500k | 151.45 | 141.62 | 142.35 | 8 | 140.30 | 6.5% | 6.0% | 7.4% |
-| Comparable | 1M | 342.27 | 320.60 | 320.82 | 12 | 319.95 | 6.3% | 6.3% | 6.5% |
-| Comparable | 2M | 768.14 | 732.63 | 728.04 | 12 | 725.26 | 4.6% | 5.2% | 5.6% |
-| int | 100k | 7.86 | 6.90 | 6.86 | 32 | 6.32 | 12.2% | 12.7% | 19.5% |
-| int | 500k | 44.37 | 40.03 | 38.85 | 48 | 36.40 | 9.8% | 12.4% | 18.0% |
-| int | 1M | 94.00 | 84.63 | 82.76 | 18 | 78.16 | 10.0% | 12.0% | 16.8% |
-| int | 2M | 196.23 | 178.30 | 173.46 | 48 | 163.83 | 9.1% | 11.6% | 16.5% |
+| Comparable | 100k | 16,07 | 14,79 | 14,67 | 14 | 14,37 | 8,0% | 8,7% | 10,6% |
+| Comparable | 200k | 51,15 | 47,04 | 47,24 | 7 | 47,04 | 8,0% | 7,6% | 8,0% |
+| Comparable | 400k | 111,74 | 103,92 | 104,02 | 6 | 103,27 | 7,0% | 6,9% | 7,6% |
+| Comparable | 500k | 142,48 | 134,47 | 133,19 | 12 | 133,02 | 5,6% | 6,5% | 6,6% |
+| Comparable | 800k | 245,37 | 231,49 | 232,63 | 11 | 230,14 | 5,7% | 5,2% | 6,2% |
+| Comparable | 1M | 319,47 | 302,24 | 300,08 | 9 | 299,22 | 5,4% | 6,1% | 6,3% |
+| Comparable | 2M | 720,39 | 686,65 | 682,59 | 9 | 680,92 | 4,7% | 5,3% | 5,5% |
+| int | 100k | 7,80 | 6,75 | 6,73 | 32 | 6,30 | 13,5% | 13,7% | 19,2% |
+| int | 200k | 16,60 | 14,67 | 14,62 | 14 | 13,73 | 11,6% | 12,0% | 17,3% |
+| int | 400k | 34,89 | 30,55 | 30,48 | 32 | 28,75 | 12,5% | 12,6% | 17,6% |
+| int | 500k | 44,63 | 39,90 | 38,31 | 32 | 36,90 | 10,6% | 14,2% | 17,3% |
+| int | 800k | 73,35 | 65,61 | 65,42 | 13 | 61,92 | 10,6% | 10,8% | 15,6% |
+| int | 1M | 93,61 | 83,82 | 82,37 | 20 | 78,03 | 10,5% | 12,0% | 16,7% |
+| int | 2M | 196,71 | 177,69 | 171,29 | 48 | 165,11 | 9,7% | 12,9% | 16,1% |
 
-Vùng CUTOFF tương đương (CI95 của trung vị chồng lên trung vị tốt nhất):
+"Vùng tương đương" là tập các CUTOFF có CI95 của trung vị chồng lên CI95 của CUTOFF tốt nhất. Đây là tiêu chí thô (không phải kiểm định thống kê), dùng để biết những CUTOFF nào không phân biệt được với giá trị tốt nhất:
 
 | Type | N | Best | Vùng tương đương |
 |---|---:|---:|---|
-| Comparable | 500k | 8 | 4, 7, 8, 9, 11, 12, 13, 14 |
-| Comparable | 1M | 12 | 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 |
-| Comparable | 2M | 12 | 4, 7, 8, 9, 10, 11, 12, 13, 14 |
-| int | 500k | 48 | 32, 48 |
-| int | 1M | 18 | 16, 18, 20, 24 |
+| Comparable | 200k | 7 | 6–12 |
+| Comparable | 400k | 6 | 6–11 |
+| Comparable | 500k | 12 | 5, 7–14 |
+| Comparable | 800k | 11 | 6–11, 14, 15, 16, 20 |
+| Comparable | 1M | 9 | 4, 5, 7–14 |
+| Comparable | 2M | 9 | 4–14 |
+| int | 200k | 14 | 13–16, 18, 20, 24, 32 |
+| int | 400k | 32 | 32 |
+| int | 500k | 32 | 32, 48 |
+| int | 800k | 13 | 13–16, 18, 20, 24 |
+| int | 1M | 20 | 16, 18, 20, 24 |
 | int | 2M | 48 | 32, 48 |
 
-Nhận xét: vùng tương đương cho `Comparable[]` ở N lớn phủ CUTOFF 4 đến 14. Bên trong vùng này, chọn 7 hay 10 hay 12 không có khác biệt thống kê. Cho `int[]`, vùng dịch cao hơn, khoảng 16–48.
+Nhận xét:
 
-Nguyên nhân dịch cao hơn ở `int[]`: mỗi phép so sánh `<` trên `int` rẻ hơn nhiều so với `compareTo()` ảo trên `Integer`, nên insertion sort "chịu được" k lớn hơn trước khi O(k²) trở nên đắt đỏ.
-
-Tiết kiệm tuyệt đối so với mergesort thuần: 5–7% với `Comparable[]`, 10–18% với `int[]`.
+- **Comparable[]:** với N ≥ 200k, CUTOFF tốt nhất luôn nằm trong khoảng 6–12, và vùng tương đương ở mọi N đều chứa từ 7 đến 11. Như vậy cả 7 và 10 đều không phân biệt được với giá trị tốt nhất ở mọi N ≥ 200k. Mọi CUTOFF trong khoảng 7–14 chậm hơn best không quá ~2,5%. Một số vùng bị "thủng" (ví dụ 1M thiếu 6, 800k thiếu 12, 13 nhưng lại có 14–16, 20), cho thấy tiêu chí chồng CI có bắt cả nhiễu. Ở N = 100k, best là 14 và vùng tương đương dịch lên 13–20; N nhỏ nên nhiễu tương đối lớn hơn.
+- **int[]:** vùng tối ưu nằm cao hơn rõ rệt. Từ CUTOFF ≈ 13 đến 48, đường cong gần như phẳng (Hình 1, góc trên phải). Best CUTOFF nhảy qua lại 14 → 32 → 32 → 13 → 20 → 48 khi N tăng, không có xu hướng tăng dần. Với int, mọi CUTOFF trong khoảng 16–48 đều nhanh hơn C=10 khoảng 1–6% tùy N. Mục 4.5 phân tích kỹ hơn vì sao best nhảy như vậy.
+- **Mức tiết kiệm so với mergesort thuần (random):** với Comparable, C=7/10 tiết kiệm 5–9% và best tiết kiệm 5,5–10,6%; với int, C=7/10 tiết kiệm 10–14% và best tiết kiệm 16–19%.
 
 ### 4.2. Các phân bố khác
 
-| Dist | Best CUTOFF (Comparable 1M) | Best (int 1M) | Giải thích |
-|---|---:|---:|---|
-| random | 12 | 18 | Hình chữ U cổ điển |
-| sorted | 64 | 64 | Insertion O(N) trên sorted — chi tiết ở 4.4 |
-| nearly | 64 | 64 | Tương tự sorted, chỉ 1% swap |
-| reverse | 4 | 10 | Insertion O(N²) trên reverse, phải tránh |
-| duplicates | 9 | 16 | Trung gian |
+| Dist | Best (Comparable 1M) | Vùng tương đương | Best (int 1M) | Vùng tương đương |
+|---|---:|---|---:|---|
+| random | 9 | 4, 5, 7–14 | 20 | 16–24 |
+| sorted | 64 | 64 | 64 | 64 |
+| nearly | 64 | 64 | 64 | 64 |
+| reverse | 4 | 4–6 | 12 | 8–16, 18, 20, 24 |
+| duplicates | 14 | 4–14 | 24 | 16–24 |
 
-**Reverse Comparable: 10 chậm hơn 7 có hệ thống.** So sánh trực tiếp T(C=10) với T(C=7) ở N lớn, phân bố reverse:
+- **sorted/nearly:** CUTOFF càng lớn càng nhanh, vì insertion sort trên mảng đã sắp chỉ cần k − 1 phép so sánh cho mảng cỡ k, trong khi merge vẫn copy toàn bộ sang `aux`. Ở CUTOFF = 64, Comparable nhanh hơn mergesort thuần 25–37%, int nhanh hơn 37–51%. CUTOFF tốt nhất vượt ra ngoài dải em đo (64 là giá trị lớn nhất đã thử).
+- **reverse:** đây là trường hợp xấu nhất của insertion sort (~k²/2 phép so sánh), nên CUTOFF tối ưu của Comparable thấp hơn hẳn.
 
-| N | T(C=7) ms | T(C=10) ms | C=10 chậm hơn C=7 |
-|---:|---:|---:|---:|
-| 500k | 109.70 | 113.40 | +3.37% |
-| 1M | 231.85 | 238.98 | +3.08% |
-| 2M | 489.44 | 503.28 | +2.83% |
+**So sánh C=7 và C=10 trên reverse Comparable:**
 
-Vùng tương đương cho reverse Comparable N = 1M là {2, 3, 4, 5, 6}, nghĩa là CUTOFF = 7 và 10 đều **ngoài** vùng tối ưu cho reverse. 7 vẫn gần optimum hơn 10. Khẳng định "CUTOFF = 10 luôn tốt hơn 7" không đúng ở đây.
+| N | T(C=7) ms | T(C=10) ms | Chênh lệch | Compares C=7 / C=10 (N=1M) |
+|---:|---:|---:|---:|---|
+| 500k | 106,39 | 110,05 | +3,4% | |
+| 800k | 179,12 | 178,77 | −0,2% | |
+| 1M | 225,28 | 231,89 | +2,9% | 10,80M / 11,79M (+9%) |
+| 2M | 475,78 | 488,33 | +2,6% | |
+
+C=10 chậm hơn C=7 khoảng 3% ở 500k, 1M, 2M, nhưng **bằng nhau ở 800k**. Phân tích lượng tử hóa ở mục 4.5 giải thích được điều này: với N = 800k, cây đệ quy khi dùng C=7 và C=10 giống hệt nhau. Vậy câu "C=10 luôn tốt hơn C=7" không đúng với dữ liệu reverse. Tuy vậy, vùng tối ưu cho reverse ở 1M là {4..6}, nên cả 7 và 10 đều nằm ngoài vùng này.
 
 ### 4.3. Doubling hypothesis và power law
 
-Lấy các cặp N đúng gấp đôi, CUTOFF = 10, random:
+Tỉ số T(2N)/T(N) với CUTOFF = 10, dữ liệu random. Giá trị kỳ vọng tính theo N lg N: 2·lg(2N)/lg N.
 
-| Type | N₁ → N₂ | T₂/T₁ | Expected |
+| Type | N₁ → N₂ | T₂/T₁ | Kỳ vọng |
 |---|---:|---:|---:|
-| int | 100k → 200k | 2.13 | 2.12 |
-| int | 200k → 400k | 2.13 | 2.11 |
-| int | 400k → 800k | 2.11 | 2.11 |
-| int | 500k → 1M | 2.13 | 2.11 |
-| int | 1M → 2M | 2.10 | 2.10 |
-| Comparable | 100k → 200k | **3.21** | 2.12 |
-| Comparable | 200k → 400k | 2.22 | 2.11 |
-| Comparable | 400k → 800k | 2.25 | 2.11 |
-| Comparable | 500k → 1M | 2.25 | 2.11 |
-| Comparable | 1M → 2M | 2.27 | 2.10 |
+| int | 50k → 100k | 2,11 | 2,13 |
+| int | 100k → 200k | 2,17 | 2,12 |
+| int | 200k → 400k | 2,09 | 2,11 |
+| int | 400k → 800k | 2,15 | 2,11 |
+| int | 500k → 1M | 2,15 | 2,11 |
+| int | 1M → 2M | 2,08 | 2,10 |
+| Comparable | 50k → 100k | 2,17 | 2,13 |
+| Comparable | 100k → 200k | **3,22** | 2,12 |
+| Comparable | 200k → 400k | 2,20 | 2,11 |
+| Comparable | 400k → 800k | 2,24 | 2,11 |
+| Comparable | 500k → 1M | 2,25 | 2,11 |
+| Comparable | 1M → 2M | 2,27 | 2,10 |
 
-`int[]` khớp N log N gần như hoàn hảo (sai số < 2%). `Comparable[]` có một anomaly rõ ở cặp 100k → 200k (3.21 vs 2.12). Hiện tượng này xuất hiện ở MỌI phân bố của `Comparable[]`: duplicates 3.49, nearly 4.53, random 3.21, reverse 5.06, sorted 5.06.
+Với `int[]`, tỉ số dao động quanh giá trị kỳ vọng của N lg N, sai lệch không quá ~2,5%. Với `Comparable[]`, có một bước nhảy bất thường ở 100k → 200k, xuất hiện ở mọi phân bố: random 3,22; duplicates 3,47; nearly 4,58; reverse 5,17; sorted 5,16. Ở các cặp còn lại, tỉ số vẫn cao hơn kỳ vọng 4–8%.
 
-**Fit power law T = a · N^b, chỉ dùng N ≥ 200k để loại anomaly:**
+Fit T = a · N^b bằng hồi quy tuyến tính trên log-log, CUTOFF = 10 (`power_law.csv`, `power_law_restricted.csv`):
 
-| Type | Dist | b (N ≥ 200k) | b (full range) | Lý thuyết |
-|---|---|---:|---:|---:|
-| int | random | 1.07 | 1.08 | ≈ 1.07 |
-| int | sorted | 1.07 | 1.09 | ≈ 1.07 |
-| Comparable | random | 1.15 | 1.28 | ≈ 1.07 |
-| Comparable | sorted | 1.08 | 1.36 | ≈ 1.07 |
-| Comparable | nearly | 1.09 | 1.33 | ≈ 1.07 |
+| Type | Dist | b (toàn dải 50k–2M) | b (N ≥ 200k) |
+|---|---|---:|---:|
+| int | random | 1,08 | 1,07 |
+| int | sorted | 1,08 | 1,08 |
+| int | reverse | 1,08 | 1,08 |
+| int | nearly | 1,10 | 1,07 |
+| int | duplicates | 1,06 | 1,06 |
+| Comparable | random | 1,26 | 1,16 |
+| Comparable | sorted | 1,37 | 1,08 |
+| Comparable | reverse | 1,37 | 1,08 |
+| Comparable | nearly | 1,33 | 1,09 |
+| Comparable | duplicates | 1,27 | 1,15 |
 
-`int[]` khớp lý thuyết. `Comparable[]` ngay cả trong dải N ≥ 200k (đã loại anomaly 100k→200k) vẫn có b ≈ 1.08–1.15, lệch có hệ thống 1–8% so với 1.07. Cặp doubling của Comparable vẫn 2.22–2.27 (expected 2.11) — chênh 5–8%.
+Với N lg N, số mũ cục bộ là 1 + 1/ln N ≈ 1,07–1,08 trong dải này. `int[]` khớp lý thuyết. `Comparable[]` lệch nhiều khi tính cả 50k–100k. Khi bỏ hai mốc đó, các phân bố có cấu trúc (sorted, reverse, nearly) về khoảng 1,08–1,09, nhưng random và duplicates vẫn ở mức 1,15–1,16.
 
-Giả thuyết cho cả hai hiện tượng (anomaly + lệch hệ thống): áp lực trên allocator khi `Comparable[]` phải cấp phát `aux = new Comparable[N]` lớn dần theo N. `aux` chỉ là mảng tham chiếu (8N byte), không tạo thêm `Integer` object; nhưng mỗi lần `Merge.sort` cấp phát một mảng tham chiếu mới, và với Comparable ở N lớn, mảng này có thể qua ngưỡng chuyển sang Old generation hoặc kích hoạt GC minor trong vòng đo. **Giả thuyết này chưa được kiểm chứng** — cần chạy lại với `-Xlog:gc:file=gc.log` và thêm các mốc N trong khoảng 100k–200k để khoanh vùng (việc này tốn vài phút, có thể làm trong vòng cải tiến sau).
+**Giả thuyết (chưa kiểm chứng).** `int[]` không có hiện tượng này, nên nguyên nhân nằm ở việc dùng object `Integer`. Em có hai giả thuyết:
 
-### 4.4. Cost model theo compare count
+1. **Cache:** `Comparable[]` là mảng tham chiếu tới các object `Integer` (khoảng 16 byte mỗi object) nằm rải rác trên heap, nên mỗi phép so sánh phải đi theo con trỏ. Tổng dữ liệu (object + `a` + `aux`) khoảng 2,4 MB ở 100k và 4,8 MB ở 200k, tức đã lớn hơn L2 của một P-core từ trước, và tiến dần tới L3 12 MB khi N tăng. Tỉ lệ cache miss tăng thì thời gian tăng nhanh hơn N lg N. Random và duplicates bị ảnh hưởng mạnh nhất, phù hợp với việc thứ tự truy cập object ở các phân bố này ngẫu nhiên hơn. Tuy nhiên các ngưỡng dung lượng cache không khớp chính xác với bước nhảy 100k → 200k, nên giả thuyết này chưa đủ.
+2. **GC:** mỗi lần chạy, `DataGen` tạo N object `Integer` mới. GC có thể chen vào vùng đo thời gian, và tần suất GC phụ thuộc N.
 
-Đếm số phép so sánh (deterministic, 1 rep), random N = 1M:
+Bước nhảy 100k → 200k xuất hiện gần như y hệt ở cả hai lần đo (3,21 và 3,22, mục 4.6), nên đây là hiện tượng có hệ thống chứ không phải do ứng dụng nền. Để phân biệt hai giả thuyết, cần chạy lại với `-Xlog:gc` (xem GC có xảy ra trong lúc sort không) và đo thêm nhiều mốc N giữa 100k và 400k (xem bước nhảy là đột ngột hay tăng dần). Em chưa làm hai việc này.
 
-| CUTOFF | compares | / (N log N) |
+### 4.4. Cost model: số phép so sánh
+
+Số phép so sánh (tất định, 1 lần chạy), random N = 1M. Comparable và int cho số liệu giống hệt nhau vì cùng thuật toán:
+
+| CUTOFF | compares | / (N lg N) |
 |---:|---:|---:|
-| 1 | 18,674,892 | 0.937 |
-| 7 | 18,822,569 | 0.944 |
-| 10 | 19,073,077 | 0.957 |
-| 14 | 19,073,077 | 0.957 |
-| 16 | 20,225,581 | 1.015 |
-| 32 | 23,186,972 | 1.163 |
-| 64 | 29,901,732 | 1.500 |
+| 1 | 18.674.892 | 0,937 |
+| 3 | 18.674.854 | 0,937 |
+| 7 | 18.822.569 | 0,944 |
+| 10 | 19.073.077 | 0,957 |
+| 16 | 20.225.581 | 1,015 |
+| 32 | 23.186.972 | 1,163 |
+| 64 | 29.901.732 | 1,500 |
 
-Mô hình compare mô tả được **vế phải** của hình chữ U nhưng không mô tả được **vế trái**:
+![Số phép so sánh theo CUTOFF](../results/plots/compares_vs_cutoff__int__random.png)
 
-- Khi CUTOFF tăng, compare count tăng rõ (0.94 → 1.50 × N log N). Giải thích tại sao CUTOFF ≥ 20 bắt đầu chậm.
-- Nhưng CUTOFF nhỏ nhất (1–3) lại có compare count THẤP NHẤT (0.937). Nếu chỉ nhìn compare, phải kết luận CUTOFF = 1 là tối ưu — trái với timing.
-- Hơn nữa, `int[]` và `Comparable[]` có compare count **giống hệt nhau** (cùng thuật toán) nhưng điểm tối ưu timing khác nhau (12 vs 18–48). Nghĩa là compare không phải chi phí duy nhất.
+*Hình 2. Số phép so sánh theo CUTOFF, int[] random.*
 
-Cost thực tế có hai thành phần:
-1. **Compare + data movement** — tăng theo CUTOFF (vế phải U), bắt được bằng counter.
-2. **Overhead đệ quy + cấp phát `aux` + lời gọi merge** — giảm khi CUTOFF tăng (vế trái U), KHÔNG bắt được bằng counter.
+Số phép so sánh chỉ giải thích được **vế phải** của chữ U:
 
-Vùng CUTOFF tối ưu là nơi hai thành phần cân bằng. Compare count giải thích điểm cắt dưới của vùng; overhead đệ quy giải thích điểm cắt trên.
+- Khi CUTOFF tăng, số phép so sánh tăng (0,94 → 1,50 × N lg N). Insertion sort trên mảng ngẫu nhiên cỡ k tốn ~k²/4 phép so sánh, nhiều hơn merge cho cùng mảng con. Đây là lý do CUTOFF ≥ ~24 (Comparable) hoặc ≥ 64 (int) bắt đầu chậm lại.
+- Nhưng CUTOFF nhỏ nhất lại có ít phép so sánh nhất. Nếu chỉ dùng cost model này thì CUTOFF = 1 là tối ưu, trái với thời gian đo được.
+- `int[]` và `Comparable[]` có cùng số phép so sánh nhưng CUTOFF tối ưu khác nhau, nên số phép so sánh không phải là chi phí duy nhất.
 
-Trên sorted, compare count ngược lại GIẢM khi CUTOFF tăng (10.07M xuống 7.99M), vì insertion trên sorted chỉ cần N – 1 compare. Giải thích vì sao CUTOFF càng lớn càng tốt trên sorted/nearly.
+**Vế trái của chữ U cần cost model truy cập mảng (array accesses), cost model mà slide 1.4 dùng và slide 2.2 dùng cho mệnh đề "mergesort dùng ≤ 6N lg N array accesses".** Ước lượng (em chưa đo bằng bộ đếm):
 
-### 4.5. Lượng tử hóa CUTOFF theo độ sâu đệ quy
+- Mỗi tầng merge copy toàn bộ đoạn sang `aux` (2 truy cập mỗi phần tử: đọc `a`, ghi `aux`), rồi ghi trả về `a` (thêm 2 truy cập mỗi phần tử). Tức là khoảng 4N truy cập mỗi tầng, chưa kể truy cập để so sánh.
+- Với N = 1M, cây có khoảng lg N ≈ 20 tầng. CUTOFF 8–14 dừng ở mảng lá cỡ 7–8, bỏ được 3 tầng dưới cùng, tức tiết kiệm khoảng 12N truy cập copy. Đổi lại, insertion sort trên mảng cỡ ~8 tốn thêm vài phép so sánh và đổi chỗ.
+- Thêm vào đó là chi phí lời gọi hàm: số lời gọi `sort`/`merge` giảm khoảng 2 lần với mỗi tầng bị cắt.
 
-Quan sát từ `counts.csv` cho N = 1M, random (`Comparable` và `int` giống nhau vì cùng thuật toán):
+Vậy chi phí thực có hai thành phần ngược chiều nhau:
+1. **Phép so sánh và đổi chỗ trong insertion sort**: tăng theo CUTOFF, gây ra vế phải và quyết định **cận trên** của vùng tối ưu.
+2. **Copy qua `aux` ở các tầng merge thấp và overhead lời gọi đệ quy**: giảm khi CUTOFF tăng, gây ra vế trái và quyết định **cận dưới** của vùng tối ưu.
 
-| compares | CUTOFF cho cùng số compare (cùng một bin) |
+Với `int`, phép so sánh và đổi chỗ rẻ (giá trị nằm liền nhau trong mảng), nên thành phần 1 tăng chậm và điểm cân bằng dịch lên cao. Điều này phù hợp với vùng tối ưu 16–48 của int.
+
+Trên dữ liệu sorted, số phép so sánh **giảm** khi CUTOFF tăng (10,07M ở C=1 xuống 7,99M ở C=64), vì insertion trên mảng đã sắp chỉ tốn k − 1 phép so sánh. Trên reverse thì ngược lại, tăng rất nhanh (9,88M ở C=1 lên 37,0M ở C=64). Điều này khớp với kết quả thời gian ở 4.2.
+
+### 4.5. Lượng tử hóa CUTOFF theo cấu trúc cây đệ quy
+
+Nhóm các CUTOFF có cùng số phép so sánh (`quantization.csv`, N = 1M, random):
+
+| compares | Các CUTOFF |
 |---:|---|
-| 18,674,892 | 1, 2 |
-| 18,728,384 | 4, 5, 6 |
-| 18,822,569 | 7 |
-| **19,073,077** | **8, 9, 10, 11, 12, 13, 14** |
-| 19,889,337 | 15 |
-| 20,225,581 | 16, 18, 20, 24 |
-| 23,186,972 | 32, 48 |
-| 29,901,732 | 64 |
+| 18.674.892 | 1, 2 |
+| 18.674.854 | 3 |
+| 18.728.384 | 4, 5, 6 |
+| 18.822.569 | 7 |
+| 19.073.077 | 8–14 |
+| 19.889.337 | 15 |
+| 20.225.581 | 16, 18, 20, 24 |
+| 23.186.972 | 32, 48 |
+| 29.901.732 | 64 |
 
-Toàn bộ dải CUTOFF ∈ {8, 9, 10, 11, 12, 13, 14} cho ra **cùng một thuật toán** vì mảng con ở tầng lá sâu nhất luôn có cỡ 7–8 khi mảng gốc có N ≈ 10⁶. Điều kiện `hi <= lo + CUTOFF - 1` chỉ "nhìn thấy" các kích thước lá thực tế mà cây đệ quy tạo ra:
+Giải thích: `sort` chia đôi mảng, nên ở độ sâu k các mảng con có cỡ ⌊N/2^k⌋ hoặc ⌈N/2^k⌉. Với N = 10⁶:
 
-- Tầng lá sâu nhất: cỡ 7–8 → CUTOFF 8..14 có cùng tập lá.
-- Tầng áp cuối: cỡ 15–16 → CUTOFF 16..24 nhảy sang bin kế.
-- Tầng trên: cỡ 31–32 → CUTOFF 32, 48 chung bin.
-- CUTOFF = 64 bắt đầu "cắt" sớm hơn một tầng → bin riêng.
+| Độ sâu k | N/2^k | Cỡ mảng con |
+|---:|---:|---|
+| 14 | 61,0 | 61–62 |
+| 15 | 30,5 | 30–31 |
+| 16 | 15,3 | 15–16 |
+| 17 | 7,6 | 7–8 |
 
-**Hệ quả quan trọng cho diễn giải "best CUTOFF":** các giá trị "best" dao động giữa các N (12 ở 1M, 8 ở 500k, 18 ở `int` 1M, 48 ở `int` 2M…) **không phản ánh sự khác biệt về thuật toán** — tất cả đều trong cùng một bin. "Best = 12" không có nghĩa là 12 tốt hơn 10; chỉ có nghĩa là trong rep cụ thể, CUTOFF 12 ngẫu nhiên có trung vị thấp nhất **trong bin 8–14 vốn tương đương**. Vùng tương đương tính qua CI95 đã bắt được điều này (vùng {4..14} ở Comparable 1M bao trùm hết bin 8–14 cộng với vài CUTOFF nhỏ hơn mà bin khác nhưng CI chồng).
+Hai CUTOFF dừng đệ quy ở cùng các nút thì là **cùng một thuật toán** trên N đó. Ví dụ mọi CUTOFF từ 8 đến 14 đều dừng ở các mảng cỡ 7–8 (độ sâu 17). CUTOFF 15 chỉ dừng được một phần các nút cỡ 15–16, nên đứng riêng một nhóm. CUTOFF 16–29 dừng ở độ sâu 16, CUTOFF 31–60 dừng ở độ sâu 15 (CUTOFF 30 dừng được một phần nên lại là nhóm riêng). Bảng trên khớp với cách giải thích này. Ngoại lệ là CUTOFF 1 và 2: cây khác nhau nhưng cùng số phép so sánh, vì sắp mảng cỡ 2 bằng insertion hay bằng merge đều tốn đúng 1 phép so sánh.
 
-Để thực sự phân biệt được CUTOFF nào tốt hơn trong bin, cần thêm các mốc N không gần bội của 2 (ví dụ N = 700k, 1.3M, 1.7M) để cây đệ quy có cấu trúc lá khác, đẩy các CUTOFF trong bin về các bin khác nhau. Đây là hướng cải tiến cho lần đo tiếp theo.
+Hệ quả:
+
+1. **Chênh lệch thời gian giữa các CUTOFF trong cùng một nhóm là nhiễu đo.** Ví dụ với Comparable 1M, lần đo này cho best = 9, còn lần đo trước (mục 4.6) cho best = 12. Cả 9 và 12 đều thuộc nhóm 8–14, tức là cùng một thuật toán với 10. "Best" chỉ là giá trị ngẫu nhiên có trung vị thấp nhất trong nhóm.
+2. **Kiểm tra chéo với reverse ở 800k** (mục 4.2): 800000/2^16 ≈ 12,2 và 800000/2^17 ≈ 6,1. Ở N này, cả C=7 lẫn C=10 đều chia mảng cỡ 12–13 rồi dừng ở mảng cỡ 6–7, tức hai cây giống hệt nhau. Thời gian đo được khớp với dự đoán: 179,12 so với 178,77 ms (lần đo trước: 183,83 so với 183,96 ms). Ở 500k, 1M, 2M, C=7 tách các mảng cỡ 8 thành mảng cỡ 4, còn C=10 thì không, nên hai thuật toán khác nhau và cho thời gian khác nhau.
+3. **Với int, chênh lệch giữa nhóm 16–29 và nhóm 31–60 lặp lại được, nhưng mô hình cây đệ quy không giải thích được.** 500k, 1M và 2M chênh nhau đúng lũy thừa của 2, nên có cùng dãy cỡ mảng con (đều có tầng cỡ 30–31 và tầng cỡ 15–16) và cùng các nhóm CUTOFF. Nếu chỉ có cấu trúc cây quyết định thời gian, ba N này phải cho cùng một nhóm tốt nhất. Thực tế không như vậy, và kết quả giống nhau ở cả hai lần đo (thời gian tốt nhất trong mỗi nhóm, ms):
+
+   | N | Nhóm 8–14 | Nhóm 16–29 | Nhóm 31–60 | Nhóm thắng (lần này / lần trước) |
+   |---:|---:|---:|---:|---|
+   | 500k | 38,18 | 37,64 | **36,90** | 31–60 / 31–60 |
+   | 1M | 82,13 | **78,03** | 79,84 | 16–29 / 16–29 |
+   | 2M | 171,16 | 168,49 | **165,11** | 31–60 / 31–60 |
+
+   Chênh lệch giữa hai nhóm chỉ khoảng 2%, nhưng lặp lại ở hai lần đo độc lập, nên không phải nhiễu ngẫu nhiên. Nguyên nhân phải nằm ngoài mô hình đếm phép toán, có thể do bộ nhớ: `a` + `aux` của int chiếm khoảng 4 MB (500k), 8 MB (1M) và 16 MB (2M) so với L3 12 MB. Tuy nhiên kết quả không đơn điệu theo N, nên em chưa giải thích được. Về mặt thực tế, cả hai nhóm 16–29 và 31–60 đều tốt hơn nhóm 8–14 (chứa C=10), và chênh lệch giữa chúng nhỏ.
+4. Vì mọi N em đo đều có dạng (1, 2, 4, 5, 8) × 10ᵏ, nhiều CUTOFF luôn rơi vào cùng nhóm. Muốn tách 8, 10, 12, 14 ra, cần thêm các mốc N có N/2^k nằm ở những vị trí khác (ví dụ 700k, 1,3M, 1,7M).
+
+### 4.6. Độ lặp lại: so sánh với lần đo trước
+
+Trước lần đo này, em đã chạy toàn bộ thí nghiệm một lần với cùng code, cùng seed và cùng script, nhưng lúc đó máy còn mở Chrome, VS Code, Teams, Zoom. So sánh 880 cấu hình (type × N × dist × CUTOFF) giữa hai lần đo:
+
+| | Comparable | int |
+|---|---:|---:|
+| Thay đổi trung vị, trung bình | −3,6% | −1,6% |
+| Thay đổi trung vị, khoảng | −7,9% đến −0,4% | −21,8% đến +4,7% |
+| Độ lệch chuẩn tương đối (std/median), lần mới so với lần cũ | còn 0,89 lần | còn 0,76 lần |
+
+Lần đo trên máy sạch nhanh hơn một chút và ít dao động hơn, nhất là với Comparable. Tuy vậy, các kết luận chính không thay đổi:
+- Best CUTOFF của Comparable thay đổi giữa hai lần đo (1M: 12 → 9, 2M: 12 → 9, 500k: 8 → 12), nhưng luôn ở trong cùng nhóm lượng tử hóa hoặc trong vùng tương đương. Đây đúng là điều mục 4.5 dự đoán.
+- Best của int cũng giữ nguyên nhóm ở 400k, 500k, 1M, 2M. Ngoại lệ là 800k (32 → 13): lần đo cũ có vùng tương đương rất rộng (13–64), nên 13 vốn đã nằm trong vùng đó.
+- C=7 và C=10 trên reverse Comparable 800k vẫn bằng nhau, và ở 500k, 1M, 2M C=10 vẫn chậm hơn khoảng 3%.
 
 ## 5. Thảo luận
 
 ### Vì sao CUTOFF giúp tiết kiệm thời gian
 
-Insertion sort có chi phí hằng số thấp hơn mergesort cho mảng nhỏ: không allocate `aux`, không gọi đệ quy, truy cập bộ nhớ liền kề. Mergesort đệ quy xuống tận mảng 1–2 phần tử tốn rất nhiều lời gọi hàm. CUTOFF cắt đệ quy ở ngưỡng mà overhead mergesort vượt O(k²) của insertion.
+Mergesort đệ quy xuống tận mảng 1 phần tử. Các tầng dưới cùng có rất nhiều lời gọi hàm, và mỗi tầng phải copy toàn bộ dữ liệu sang `aux` rồi ghi ngược lại. Insertion sort trên mảng nhỏ không cần đệ quy, không copy qua `aux`, và chỉ truy cập một vùng nhớ liền kề. CUTOFF cắt bỏ các tầng dưới cùng này, đến khi chi phí ~k² của insertion sort bắt đầu lớn hơn phần tiết kiệm được.
 
-### Vì sao optimum của `int[]` cao hơn `Comparable[]`
+### Vì sao CUTOFF tối ưu của int[] cao hơn Comparable[]
 
-Mỗi phép `compareTo()` trên `Integer` phải (i) kiểm tra null, (ii) unbox 2 Integer về int, (iii) gọi method ảo. Với `int`, phép so sánh biên dịch thành 1 lệnh CMP. Insertion sort cấp k thực hiện ~k²/4 compare trung bình; khi mỗi compare rẻ hơn ~5–10×, CUTOFF tối ưu dịch cao lên tương ứng.
+Với int, so sánh và đổi chỗ thao tác trực tiếp trên giá trị liền kề trong mảng. Với Comparable, mỗi phép so sánh phải đọc hai object `Integer` qua con trỏ và gọi `compareTo`. JIT thường inline được `Integer.compareTo` ở đây vì call site chỉ gặp đúng một kiểu, nên chi phí chính nhiều khả năng là truy cập bộ nhớ gián tiếp chứ không phải bản thân lời gọi hàm. Phần insertion sort (chi phí tăng theo k²) đắt hơn với Comparable, nên điểm cân bằng thấp hơn. Em chưa đo trực tiếp tỉ lệ chi phí một phép so sánh giữa hai kiểu.
 
 ### CUTOFF 7 so với 10
 
-Dữ liệu không ủng hộ khẳng định "10 luôn tốt hơn 7":
-- Với `Comparable[]` random/sorted/nearly ở N lớn, cả 7 và 10 nằm trong vùng tương đương; chênh lệch nhỏ hơn CI95.
-- Với `Comparable[]` reverse, 7 nhanh hơn 10 khoảng 3% một cách có hệ thống.
-- Với `int[]`, 10 nhanh hơn 7 ở mọi phân bố, nhưng vùng tối ưu thực sự ở `int[]` còn cao hơn (16–48).
+- Với Comparable random, cả 7 và 10 đều nằm trong vùng tương đương ở mọi N ≥ 200k, chênh nhau dưới ~1%. Ở một số N (ví dụ 800k với reverse) chúng còn là cùng một thuật toán.
+- Với Comparable reverse, 7 nhanh hơn 10 khoảng 3% ở những N mà hai cây khác nhau. Kết quả này lặp lại ở cả hai lần đo.
+- Với int, 10 nhanh hơn hoặc bằng 7 (0–4%), nhưng cả hai đều thua vùng 16–48.
+- Con số 7 của Java 6 đi kèm hai cải tiến khác là "stop if already sorted" và bỏ copy sang `aux`, và được chọn trên phần cứng/JVM khác. Cài đặt của em không có hai cải tiến đó, nên thí nghiệm này không so sánh 7 và 10 trong đúng bối cảnh của Java 6. Dữ liệu từ một máy cũng không đủ để kết luận việc đổi 7 → 10 là do phần cứng mới.
 
-Về suy đoán "cập nhật 7 → 10 là do xu hướng phần cứng mới": dữ liệu một máy không đủ để kết luận. Cần so sánh cùng thí nghiệm trên nhiều CPU/JDK.
+## 6. Hạn chế
 
-## 6. Hạn chế của thí nghiệm
-
-1. Chỉ chạy trên 1 máy. Kết luận về vị trí optimum chỉ đúng cho Intel Raptor Lake-H + JDK 25 HotSpot.
-2. Turbo Boost không tắt chủ động (base 2.1 GHz, boost tối đa 4.6 GHz). Bù bằng 30 rep + xáo trộn + trung vị + CI95 bootstrap.
-3. E-core. Đã ghim `/affinity FF`; chưa dùng công cụ như Process Explorer xác minh từng rep.
-4. Anomaly 100k → 200k và độ lệch 5–8% ở Comparable chưa được xác nhận bằng `-Xlog:gc`.
-5. Chỉ đếm compare, không đếm array accesses. Mô hình cost model của slide 1.4 có cả hai, nhưng với mergesort array accesses hầu hết đi theo compare cộng với copy `aux`.
-6. Dải N chủ yếu là bội của 10⁵; không đủ các mốc N "lẻ" để phân biệt các CUTOFF trong cùng một bin lượng tử hóa (xem 4.5).
-7. Không kiểm soát nhiệt CPU. Dữ liệu không cho thấy xu hướng suy giảm theo thời gian (do xáo trộn), nhưng chưa đo trực tiếp.
+1. Chỉ chạy trên một máy (i5-13420H, JDK 25 HotSpot). Vị trí tối ưu có thể khác trên CPU/JVM khác.
+2. Không tắt Turbo Boost (base 2,1 GHz, boost tối đa 4,6 GHz) và không theo dõi nhiệt độ CPU. Các dịch vụ nền của Windows (Defender, Update…) vẫn chạy. Em giảm ảnh hưởng bằng 30 lần đo, xáo trộn thứ tự và dùng trung vị, nhưng không loại bỏ được hoàn toàn.
+3. Mục "No heavy apps" của `sysinfo.ps1` chỉ kiểm tra một danh sách ứng dụng cố định. Các ứng dụng khác được tắt thủ công và không có bản ghi tự động.
+4. Ghim `/affinity FF` nhưng chưa kiểm tra lại luồng nào thực sự chạy trên P-core.
+5. Giả thuyết về anomaly 100k → 200k của Comparable (cache hay GC) chưa được kiểm chứng.
+6. Chỉ đếm phép so sánh, chưa đếm array accesses. Phần giải thích vế trái của chữ U ở 4.4 mới là ước lượng lý thuyết.
+7. "Vùng tương đương" dựa trên việc CI chồng nhau, không phải kiểm định thống kê. Thiết kế cặp (cùng input cho mọi CUTOFF) cho phép làm tốt hơn, ví dụ kiểm định Wilcoxon trên hiệu T(C) − T(best) theo từng rep.
+8. Các mốc N đều có dạng (1, 2, 4, 5, 8) × 10ᵏ, nên không tách được các CUTOFF trong cùng một nhóm (mục 4.5). Chênh lệch lặp lại được giữa hai nhóm 16–29 và 31–60 của int chưa được giải thích.
+9. Chưa đo overhead của nhánh `if (count)` so với bản không có bộ đếm.
+10. Với sorted/nearly, CUTOFF tối ưu nằm ngoài dải đo (> 64).
 
 ## 7. Kết luận
 
-- Giá trị CUTOFF phù hợp với cấu hình máy thí nghiệm, dữ liệu ngẫu nhiên:
-  - `Comparable[]`: vùng tương đương rộng, CUTOFF 4–14 (gần như là cùng một bin lượng tử hóa cộng vài giá trị kế). CUTOFF = 10 là lựa chọn an toàn trong vùng này.
-  - `int[]`: vùng dịch cao hơn, CUTOFF 16–48. Nếu chỉ sắp xếp `int`, CUTOFF 20–32 nhanh hơn 10 khoảng 3–6%.
-- Hiệu quả so với mergesort thuần: tiết kiệm 5–7% (`Comparable[]` random) và 10–18% (`int[]` random); lên tới 30–50% trên sorted/nearly.
-- Khẳng định "CUTOFF 10 tốt hơn 7" không phổ quát. Trên `Comparable[]` reverse, 10 chậm hơn 7 có hệ thống (~3%). Cả hai giá trị đều nằm gần vùng tối ưu cho các trường hợp thường gặp.
-- Compare count giải thích vế phải của hình chữ U (CUTOFF lớn → nhiều compare), nhưng không giải thích vế trái. Vế trái là overhead đệ quy + cấp phát `aux`, không bắt được bằng counter. Hai thành phần cân bằng nhau xác định vùng CUTOFF tối ưu.
-- Phát hiện lượng tử hóa: nhiều CUTOFF liền nhau là cùng một thuật toán khi xét đến cấu trúc cây đệ quy. "Best CUTOFF" dao động giữa các rep thực chất là nhiễu giữa các CUTOFF tương đương.
-- Dữ liệu một máy không chứng minh được giả thuyết "cập nhật 7 → 10 do xu hướng phần cứng mới".
+Trên máy thí nghiệm (i5-13420H, JDK 25), với cài đặt mergesort theo slide:
+
+- **Comparable[] (random): chọn CUTOFF ≈ 7–12, trong đó 10 là lựa chọn hợp lý.** Với N ≥ 200k, mọi giá trị trong khoảng 7–14 chậm hơn best không quá ~2,5%. So với mergesort thuần, CUTOFF tiết kiệm 5–10% thời gian.
+- **int[] (random): chọn CUTOFF ≈ 16–32.** Cả khoảng 16–48 đều tốt, nhanh hơn C=10 khoảng 1–6%; chênh lệch giữa các giá trị trong khoảng này chỉ khoảng 2%. So với mergesort thuần, CUTOFF tiết kiệm 16–19%.
+- **Dữ liệu có cấu trúc:** sorted/nearly hưởng lợi từ CUTOFF lớn (tiết kiệm 25–51% ở C=64). Reverse cần CUTOFF nhỏ (4–6 với Comparable).
+- **7 hay 10:** không có giá trị nào luôn tốt hơn. Với Comparable hai giá trị gần như tương đương; với reverse 7 nhỉnh hơn khoảng 3%; với int 10 nhỉnh hơn nhưng cả hai đều thấp hơn vùng tối ưu.
+- **Cost model:** số phép so sánh giải thích vế phải của chữ U. Vế trái đến từ chi phí copy qua `aux` và lời gọi đệ quy ở các tầng thấp, cần cost model truy cập mảng (slide 1.4).
+- Do mergesort chia đôi, nhiều CUTOFF liền nhau là cùng một thuật toán với một N cho trước. Chênh lệch thời gian giữa chúng là nhiễu đo, nên cần đọc "best CUTOFF" theo nhóm chứ không theo từng giá trị riêng lẻ. Hai lần đo độc lập xác nhận điều này.
 
 ## 8. Phụ lục: cách chạy lại
 
@@ -263,12 +344,12 @@ Xem `README.md`. Tóm tắt:
 
 ```powershell
 powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
-powershell -ExecutionPolicy Bypass -File scripts\sysinfo.ps1
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+powershell -ExecutionPolicy Bypass -File scripts\sysinfo.ps1
 powershell -ExecutionPolicy Bypass -File scripts\run_full.ps1    # ~90 phut
 powershell -ExecutionPolicy Bypass -File scripts\run_counts.ps1  # ~1 phut
 pip install -r requirements.txt
 python scripts\analyze.py
 ```
 
-Dữ liệu random tái lập được nhờ seed cố định (42). Toàn bộ raw CSV, summary CSV và plot đều được version-control trong repo.
+Dữ liệu tái lập được nhờ seed cố định (42). Raw CSV, summary CSV và đồ thị đều có trong repo.

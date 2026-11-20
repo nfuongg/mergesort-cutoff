@@ -25,13 +25,18 @@ public final class Verify {
         return Arrays.hashCode(a);
     }
 
-    public static long multisetFingerprint(int[] a) {
+    // sumCheck: chi la tong cac phan tu. Kiem tra YEU: hai mang khac nhau ve thanh phan
+    // nhung cung tong (vi du mot phan tu bi nhan doi va mot phan tu khac bi mat
+    // cung gia tri) se bi bo sot. Dung cho smoke test nhanh.
+    // Kiem tra manh hon chay o analyze.py (kiem tra Arrays.hashCode nhat quan qua
+    // moi CUTOFF o cung (type, N, dist, rep)).
+    public static long sumCheck(int[] a) {
         long h = 0;
         for (int x : a) h += (long) x;
         return h;
     }
 
-    public static long multisetFingerprint(Integer[] a) {
+    public static long sumCheck(Integer[] a) {
         long h = 0;
         for (Integer x : a) h += (long) x;
         return h;
